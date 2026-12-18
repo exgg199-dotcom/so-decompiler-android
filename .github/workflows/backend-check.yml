@@ -1,0 +1,37 @@
+name: Backend Check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "docker-compose.yml"
+      - ".github/workflows/backend-check.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lightweight dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt
+
+      - name: Syntax check
+        run: python -m py_compile backend/app/main.py backend/worker/decompile.py backend/worker/elf_inspect.py backend/worker/angr_runner.py backend/tests/test_api.py
+
+      - name: Run pytest
+        run: pytest -v backend/tests

@@ -1,0 +1,19 @@
+services:
+  so-decompiler-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    container_name: so-decompiler-backend
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      - DATA_DIR=/data/jobs
+      - MAX_WORKERS=${MAX_WORKERS:-1}
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-100}
+      - DEFAULT_TIMEOUT=${DEFAULT_TIMEOUT:-600}
+      - API_KEY=${API_KEY:-}
+      - GHIDRA_HOME=/opt/ghidra
+    volumes:
+      - ./backend/data:/data/jobs
+    restart: unless-stopped
