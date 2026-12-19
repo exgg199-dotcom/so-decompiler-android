@@ -1,7 +1,10 @@
 FROM --platform=linux/amd64 python:3.11-slim
 
+LABEL org.opencontainers.image.source="https://github.com/exgg199-dotcom/so-decompiler-android"
+
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
     PIP_NO_CACHE_DIR=1 \
     GHIDRA_VERSION=11.1.2 \
     GHIDRA_DATE=20240709 \

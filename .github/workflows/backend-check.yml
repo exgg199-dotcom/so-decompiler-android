@@ -31,7 +31,7 @@ jobs:
           pip install -r backend/requirements-dev.txt
 
       - name: Syntax check
-        run: python -m py_compile backend/app/main.py backend/worker/decompile.py backend/worker/elf_inspect.py backend/worker/angr_runner.py backend/tests/test_api.py
+        run: python -m py_compile backend/app/main.py backend/worker/cli.py backend/worker/decompile.py backend/worker/elf_inspect.py backend/worker/angr_runner.py backend/tests/test_api.py
 
       - name: Run pytest
         run: pytest -v backend/tests

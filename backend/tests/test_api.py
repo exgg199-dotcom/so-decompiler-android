@@ -137,3 +137,38 @@ def test_invalid_file_and_size_limit(tmp_path: Path) -> None:
         data={"tool": "elf_only"},
     )
     assert r_big.status_code == 413
+
+
+def test_worker_cli_elf_only(tmp_path: Path) -> None:
+    import json
+    import subprocess
+
+    in_so = tmp_path / "sample.so"
+    in_so.write_bytes(_minimal_elf64_aarch64())
+    out_dir = tmp_path / "out"
+    status_file = tmp_path / "status.json"
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "worker.cli",
+            "--input",
+            str(in_so),
+            "--output",
+            str(out_dir),
+            "--tool",
+            "elf_only",
+            "--status-file",
+            str(status_file),
+        ],
+        cwd=str(BACKEND_DIR),
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    status = json.loads(status_file.read_text(encoding="utf-8"))
+    assert status["status"] == "completed"
+    assert (out_dir / "metadata.json").is_file()
+    assert (out_dir / "log.txt").is_file()
+
