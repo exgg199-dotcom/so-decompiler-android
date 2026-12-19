@@ -497,7 +497,7 @@ private fun CodeTab(
             OutlinedTextField(
                 value = viewer.searchQuery,
                 onValueChange = onSearchQueryChange,
-                placeholder = { Text("Kodda ara (sunucu tarafı)...") },
+                placeholder = { Text("Kodda ara...") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onRunSearch() }),

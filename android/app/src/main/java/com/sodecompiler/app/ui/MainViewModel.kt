@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sodecompiler.app.data.ApiClient
 import com.sodecompiler.app.data.ApkExtractor
+import com.sodecompiler.app.data.GitHubActionsClient
 import com.sodecompiler.app.data.SettingsStore
 import com.sodecompiler.app.model.ApkSoEntry
 import com.sodecompiler.app.model.ElfMetadata
@@ -79,7 +80,8 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val settingsStore = SettingsStore(application)
-    private val api = ApiClient()
+    private val serverApi = ApiClient()
+    private val ghApi = GitHubActionsClient()
 
     private val _ui = MutableStateFlow(MainUiState())
     val ui: StateFlow<MainUiState> = _ui.asStateFlow()
@@ -122,25 +124,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(showSettings = open) }
     }
 
-    fun saveSettings(url: String, apiKey: String) {
+    fun saveSettings(updated: ServerConfig) {
         viewModelScope.launch {
-            val cur = _ui.value.config.copy(serverUrl = url, apiKey = apiKey)
-            settingsStore.save(cur)
-            _ui.update { it.copy(config = cur.copy(serverUrl = url.trim().trimEnd('/'), apiKey = apiKey.trim()), showSettings = false) }
+            val cleaned = updated.copy(
+                githubRepo = updated.githubRepo.trim().trim('/'),
+                githubToken = updated.githubToken.trim(),
+                serverUrl = updated.serverUrl.trim().trimEnd('/'),
+                apiKey = updated.apiKey.trim(),
+            )
+            settingsStore.save(cleaned)
+            _ui.update { it.copy(config = cleaned, showSettings = false) }
             refreshAll()
         }
     }
 
-    fun testConnection(url: String, apiKey: String, onResult: (String) -> Unit) {
+    fun testConnection(candidate: ServerConfig, onResult: (String) -> Unit) {
         viewModelScope.launch {
-            val res = runCatching { api.health(url, apiKey) }
+            val res = runCatching {
+                if (candidate.isGitHubMode) {
+                    ghApi.health(candidate.githubRepo, candidate.githubToken)
+                } else {
+                    serverApi.health(candidate.serverUrl, candidate.apiKey)
+                }
+            }
             res.onSuccess { h ->
                 val engines = buildList {
                     if (h.engines.ghidra) add("Ghidra")
                     if (h.engines.angr) add("angr")
                     add("ELF")
                 }.joinToString(", ")
-                onResult("Bağlantı başarılı (v${h.version}) — Motorlar: $engines")
+                onResult("Bağlantı başarılı (${h.version}) — Motorlar: $engines")
             }.onFailure { e ->
                 onResult("Bağlantı hatası: ${e.message}")
             }
@@ -151,18 +164,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cfg = _ui.value.config
         viewModelScope.launch {
             _ui.update { it.copy(isCheckingHealth = true, isLoadingJobs = true) }
-            val hRes = runCatching { api.health(cfg.serverUrl, cfg.apiKey) }
+            val hRes = runCatching {
+                if (cfg.isGitHubMode) {
+                    ghApi.health(cfg.githubRepo, cfg.githubToken)
+                } else {
+                    serverApi.health(cfg.serverUrl, cfg.apiKey)
+                }
+            }
             hRes.onSuccess { h ->
                 _ui.update { it.copy(health = h, healthError = null, isCheckingHealth = false) }
             }.onFailure { e ->
-                _ui.update { it.copy(health = null, healthError = e.message ?: "Sunucuya erişilemedi", isCheckingHealth = false) }
+                _ui.update {
+                    it.copy(
+                        health = null,
+                        healthError = e.message ?: "Bağlantı kurulamadı",
+                        isCheckingHealth = false,
+                    )
+                }
             }
 
-            val jRes = runCatching { api.listJobs(cfg.serverUrl, cfg.apiKey) }
+            val jRes = runCatching {
+                if (cfg.isGitHubMode) {
+                    ghApi.listJobs(cfg.githubRepo, cfg.githubToken)
+                } else {
+                    serverApi.listJobs(cfg.serverUrl, cfg.apiKey)
+                }
+            }
             jRes.onSuccess { list ->
                 _ui.update { it.copy(jobs = list, isLoadingJobs = false) }
             }.onFailure {
-                _ui.update { it.copy(isLoadingJobs = false) }
+                _ui.update { it.copy(jobs = emptyList(), isLoadingJobs = false) }
             }
         }
     }
@@ -254,23 +285,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showMessage("Önce bir .so veya .apk dosyası seçin.")
             return
         }
+        val cfg = state.config
         viewModelScope.launch {
             _ui.update { it.copy(isUploading = true, uploadProgress = 0f) }
             val res = runCatching {
-                api.submitJob(
-                    serverUrl = state.config.serverUrl,
-                    apiKey = state.config.apiKey,
-                    file = file,
-                    tool = state.selectedTool,
-                    timeoutSec = state.timeoutSec,
-                    angrMaxFunctions = state.angrMaxFunctions,
-                ) { progress ->
-                    _ui.update { it.copy(uploadProgress = progress) }
+                if (cfg.isGitHubMode) {
+                    ghApi.submitJob(
+                        rawRepo = cfg.githubRepo,
+                        rawToken = cfg.githubToken,
+                        file = file,
+                        tool = state.selectedTool,
+                        timeoutSec = state.timeoutSec,
+                        angrMaxFunctions = state.angrMaxFunctions,
+                    ) { progress ->
+                        _ui.update { it.copy(uploadProgress = progress) }
+                    }
+                } else {
+                    serverApi.submitJob(
+                        serverUrl = cfg.serverUrl,
+                        apiKey = cfg.apiKey,
+                        file = file,
+                        tool = state.selectedTool,
+                        timeoutSec = state.timeoutSec,
+                        angrMaxFunctions = state.angrMaxFunctions,
+                    ) { progress ->
+                        _ui.update { it.copy(uploadProgress = progress) }
+                    }
                 }
             }
             res.onSuccess { job ->
                 settingsStore.save(
-                    state.config.copy(
+                    cfg.copy(
                         defaultTool = state.selectedTool,
                         timeoutSec = state.timeoutSec,
                         angrMaxFunctions = state.angrMaxFunctions,
@@ -319,11 +364,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startPolling(jobId: String) {
         pollJob?.cancel()
+        val ctx = getApplication<Application>()
         pollJob = viewModelScope.launch {
             var metadataFetchedFinal = false
             while (isActive && _ui.value.activeJobId == jobId) {
                 val cfg = _ui.value.config
-                val jobRes = runCatching { api.getJob(cfg.serverUrl, cfg.apiKey, jobId) }
+                val jobRes = runCatching {
+                    if (cfg.isGitHubMode) {
+                        ghApi.getJob(cfg.githubRepo, cfg.githubToken, jobId)
+                    } else {
+                        serverApi.getJob(cfg.serverUrl, cfg.apiKey, jobId)
+                    }
+                }
                 val job = jobRes.getOrNull()
                 if (job != null) {
                     _ui.update { st ->
@@ -334,7 +386,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     val hasMeta = job.artifacts.any { it.name == "metadata.json" }
                     if (hasMeta && (_ui.value.activeMetadata == null || (!job.isActive && !metadataFetchedFinal))) {
-                        runCatching { api.getMetadata(cfg.serverUrl, cfg.apiKey, jobId) }.onSuccess { meta ->
+                        runCatching {
+                            if (cfg.isGitHubMode) {
+                                ghApi.getMetadata(ctx, cfg.githubRepo, cfg.githubToken, jobId, forceRefresh = !job.isActive)
+                            } else {
+                                serverApi.getMetadata(cfg.serverUrl, cfg.apiKey, jobId)
+                            }
+                        }.onSuccess { meta ->
                             _ui.update { it.copy(activeMetadata = meta) }
                             if (!job.isActive) metadataFetchedFinal = true
                         }
@@ -347,7 +405,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         break
                     }
                 }
-                delay(1500)
+                delay(if (cfg.isGitHubMode) 3000L else 1500L)
             }
         }
     }
@@ -368,38 +426,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelJob(jobId: String) {
         val cfg = _ui.value.config
         viewModelScope.launch {
-            runCatching { api.cancelJob(cfg.serverUrl, cfg.apiKey, jobId) }
-                .onSuccess { updated ->
-                    _ui.update { st ->
-                        st.copy(
-                            activeJob = if (st.activeJob?.id == jobId) updated else st.activeJob,
-                            snackbarMessage = "İptal isteği gönderildi.",
-                        )
-                    }
+            runCatching {
+                if (cfg.isGitHubMode) {
+                    ghApi.cancelJob(cfg.githubRepo, cfg.githubToken, jobId)
+                } else {
+                    serverApi.cancelJob(cfg.serverUrl, cfg.apiKey, jobId)
                 }
-                .onFailure { e -> showMessage(e.message ?: "İptal edilemedi") }
+            }.onSuccess { updated ->
+                _ui.update { st ->
+                    st.copy(
+                        activeJob = if (st.activeJob?.id == jobId) updated else st.activeJob,
+                        snackbarMessage = "İptal isteği gönderildi.",
+                    )
+                }
+            }.onFailure { e -> showMessage(e.message ?: "İptal edilemedi") }
         }
     }
 
     fun deleteJob(jobId: String) {
         val cfg = _ui.value.config
+        val ctx = getApplication<Application>()
         viewModelScope.launch {
-            runCatching { api.deleteJob(cfg.serverUrl, cfg.apiKey, jobId) }
-                .onSuccess {
-                    if (_ui.value.activeJobId == jobId) {
-                        closeJobDetail()
-                    } else {
-                        _ui.update { it.copy(jobs = it.jobs.filterNot { j -> j.id == jobId }) }
-                    }
-                    showMessage("İş silindi.")
+            runCatching {
+                if (cfg.isGitHubMode) {
+                    ghApi.deleteJob(ctx, cfg.githubRepo, cfg.githubToken, jobId)
+                } else {
+                    serverApi.deleteJob(cfg.serverUrl, cfg.apiKey, jobId)
                 }
-                .onFailure { e -> showMessage(e.message ?: "Silinemedi") }
+            }.onSuccess {
+                if (_ui.value.activeJobId == jobId) {
+                    closeJobDetail()
+                } else {
+                    _ui.update { it.copy(jobs = it.jobs.filterNot { j -> j.id == jobId }) }
+                }
+                showMessage("İş silindi.")
+            }.onFailure { e -> showMessage(e.message ?: "Silinemedi") }
         }
     }
 
     fun loadCodeArtifact(artifactName: String, startLine: Int, highlightLine: Int?) {
         val jobId = _ui.value.activeJobId ?: return
         val cfg = _ui.value.config
+        val ctx = getApplication<Application>()
         val safeStart = startLine.coerceAtLeast(1)
         viewModelScope.launch {
             _ui.update {
@@ -413,7 +481,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             val res = runCatching {
-                api.getArtifactLines(cfg.serverUrl, cfg.apiKey, jobId, artifactName, safeStart, PAGE_SIZE)
+                if (cfg.isGitHubMode) {
+                    ghApi.getArtifactLines(ctx, cfg.githubRepo, cfg.githubToken, jobId, artifactName, safeStart, PAGE_SIZE)
+                } else {
+                    serverApi.getArtifactLines(cfg.serverUrl, cfg.apiKey, jobId, artifactName, safeStart, PAGE_SIZE)
+                }
             }
             res.onSuccess { page ->
                 _ui.update {
@@ -471,9 +543,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val query = (queryOverride ?: _ui.value.codeViewer.searchQuery).trim()
         if (artifact.isEmpty() || query.isEmpty()) return
         val cfg = _ui.value.config
+        val ctx = getApplication<Application>()
         viewModelScope.launch {
             _ui.update { it.copy(codeViewer = it.codeViewer.copy(isSearching = true)) }
-            val res = runCatching { api.searchArtifact(cfg.serverUrl, cfg.apiKey, jobId, artifact, query) }
+            val res = runCatching {
+                if (cfg.isGitHubMode) {
+                    ghApi.searchArtifact(ctx, cfg.githubRepo, cfg.githubToken, jobId, artifact, query)
+                } else {
+                    serverApi.searchArtifact(cfg.serverUrl, cfg.apiKey, jobId, artifact, query)
+                }
+            }
             res.onSuccess { resp ->
                 _ui.update {
                     it.copy(codeViewer = it.codeViewer.copy(searchMatches = resp.matches, isSearching = false))
@@ -501,7 +580,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             showMessage("İndiriliyor: $artifact...")
             val res = runCatching {
-                api.downloadArtifactToUri(ctx, cfg.serverUrl, cfg.apiKey, jobId, artifact, destUri)
+                if (cfg.isGitHubMode) {
+                    ghApi.downloadArtifactToUri(ctx, cfg.githubRepo, cfg.githubToken, jobId, artifact, destUri)
+                } else {
+                    serverApi.downloadArtifactToUri(ctx, cfg.serverUrl, cfg.apiKey, jobId, artifact, destUri)
+                }
             }
             res.onSuccess { showMessage("Kaydedildi: $artifact") }
                 .onFailure { e -> showMessage("Kaydetme hatası: ${e.message}") }

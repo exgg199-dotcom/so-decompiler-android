@@ -237,7 +237,7 @@ class ApiClient {
     }
 }
 
-private class ProgressFileRequestBody(
+internal class ProgressFileRequestBody(
     private val file: File,
     private val mediaType: MediaType,
     private val onProgress: (Float) -> Unit,

@@ -29,9 +29,24 @@ Arka plan worker mimarisi [dev-rvk/so_decompiler](https://github.com/dev-rvk/so_
 
 ---
 
-## Hızlı Başlangıç (Backend)
+## Hızlı Başlangıç — Seçenek 1: GitHub Actions Modu (Sunucusuz / Ücretsiz / PC Gerektirmez)
 
-Bilgisayarında veya VPS'inde Docker kurulu olmalıdır (`linux/amd64`; Apple Silicon/ARM64 cihazlarda `docker-compose.yml` içindeki `platform: linux/amd64` ayarı otomatik olarak emülasyon kullanır):
+Bilgisayarın veya VPS'in yoksa uygulama varsayılan olarak **GitHub Actions Modu** ile çalışır:
+- Önceden derlenmiş Ghidra 11.1.2 + `angr` worker imajı `ghcr.io/exgg199-dotcom/so-decompiler-worker:latest` adresinde barındırılır.
+- İşler ayrı bir **private** worker deposunda (örn. `exgg199-dotcom/so-decompiler-jobs`) GitHub'ın **4 vCPU / 16 GB RAM** runner'larında çalışır (private repoda ayda 2.000 dakika ücretsiz).
+
+### Kurulum (Telefondan)
+1. GitHub'da **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token** yolunu izle.
+2. **Repository access:** `Only select repositories` → yalnızca `so-decompiler-jobs` deposunu seç.
+3. **Permissions → Repository permissions:**
+   - **Contents:** `Read and write`
+   - **Actions:** `Read and write`
+4. Token'ı oluştur ve kopyala.
+5. Android uygulamasında sağ üstten **Ayarlar** → **GitHub Actions** sekmesini seç, depo adını (`exgg199-dotcom/so-decompiler-jobs`) ve Token'ı yapıştır, **Bağlantıyı Test Et** → **Kaydet**.
+
+## Hızlı Başlangıç — Seçenek 2: Kendi Docker Sunucun (PC / VPS)
+
+Bilgisayarında veya VPS'inde Docker kuruluysa:
 
 ```bash
 # İsteğe bağlı olarak API anahtarı belirleyebilirsin:

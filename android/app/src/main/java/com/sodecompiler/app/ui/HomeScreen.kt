@@ -317,7 +317,11 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = if (state.health == null) {
-                                "Sunucu bağlı değil. Sağ üstten Ayarlar'a girip Docker backend adresini yazın."
+                                if (state.config.isGitHubMode) {
+                                    "GitHub Actions bağlı değil. Sağ üstten Ayarlar'a girip GitHub Token (PAT) ekleyin."
+                                } else {
+                                    "Sunucu bağlı değil. Sağ üstten Ayarlar'a girip Docker backend adresini yazın."
+                                }
                             } else {
                                 "Henüz analiz işi yok."
                             },
@@ -376,13 +380,17 @@ private fun ServerStatusCard(state: MainUiState, onOpenSettings: () -> Unit) {
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.config.serverUrl,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Text(
+                text = if (state.config.isGitHubMode) {
+                    "GitHub Actions · ${state.config.githubRepo}"
+                } else {
+                    state.config.serverUrl
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
                 val desc = when {
                     state.isCheckingHealth -> "Sunucu kontrol ediliyor..."
                     state.health != null -> {

@@ -51,6 +51,7 @@ data class JobRecord(
     @SerialName("duration_sec") val durationSec: Double? = null,
     val artifacts: List<ArtifactItem> = emptyList(),
     @SerialName("log_tail") val logTail: List<String> = emptyList(),
+    @SerialName("run_id") val runId: Long? = null,
 ) {
     val isActive: Boolean get() = status == "queued" || status == "running"
 }
@@ -147,12 +148,17 @@ data class ApkSoEntry(
 )
 
 data class ServerConfig(
+    val mode: String = "github", // "github" | "server"
+    val githubRepo: String = "exgg199-dotcom/so-decompiler-jobs",
+    val githubToken: String = "",
     val serverUrl: String = "http://192.168.1.100:8000",
     val apiKey: String = "",
     val defaultTool: String = "ghidra",
     val timeoutSec: Int = 600,
     val angrMaxFunctions: Int = 200,
-)
+) {
+    val isGitHubMode: Boolean get() = mode == "github"
+}
 
 fun formatBytes(bytes: Long): String {
     if (bytes < 0) return "?"
